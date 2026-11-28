@@ -1,0 +1,36 @@
+# Build artifacts
+*.o
+*.obj
+*.exe
+*.a
+*.lib
+
+# Runtime data
+*.db
+*.log
+
+# Build outputs
+build/
+dist/
+native/*.dll
+
+# OS noise
+Thumbs.db
+.DS_Store
+
+# Ad-hoc probes and bisect harnesses (never deliverables)
+scratch/
+
+# python bytecode
+__pycache__/
+*.pyc
+
+# engine build output (not source)
+build_ex/
+.modrepos/
+
+# org staging areas (scratch clones of org repos, 8-15 MB each)
+.orgfix/
+.newmods/
+.vendorfix/
+.stale-*/

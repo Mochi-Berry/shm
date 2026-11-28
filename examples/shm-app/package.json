@@ -1,0 +1,11 @@
+{
+  "name": "shm-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SHM demo: full Hono router on SQLite, powered by MochiBerry",
+  "type": "module",
+  "scripts": {
+    "start": "E:/bcf/mochiberry/build_manual/mbjs-host.exe -m src/server.js",
+    "start:hono": "E:/bcf/mochiberry/build_manual/mbjs-host.exe -m src/hono-only.js"
+  }
+}

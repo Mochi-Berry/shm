@@ -1,0 +1,28 @@
+{
+  "name": "mochizlib",
+  "version": "0.1.0",
+  "type": "native-engine-plugin",
+  "description": "zlib primitives: gzipHex/gunzipHex/inflateRawHex/deflateRawHex/crc32Hex + legacy deflate/inflate (verified vs Python oracle)",
+  "status": "verified",
+  "entry_point": "mbjs_init_module",
+  "runtime_exports": [
+    "crc32Hex",
+    "deflateHex",
+    "deflateRawHex",
+    "gunzipHex",
+    "gzipHex",
+    "inflateHex",
+    "inflateRawHex"
+  ],
+  "sources": [
+    "native/mochizlib.c"
+  ],
+  "headers": [
+    "include/mochizlib_abi.h"
+  ],
+  "binaries": {
+    "x86_64-windows": "lib/mochizlib_x86_64.dll"
+  },
+  "js_binding": "node_modules/mochizlib",
+  "engine": "E:/bcf/mochiberry/build_manual/mbjs.exe"
+}

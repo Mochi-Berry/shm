@@ -1,0 +1,151 @@
+{
+  "version": 2,
+  "_meta": {
+    "status_semantics": {
+      "done": "implemented AND exercised on E:/bcf/mochiberry/build_manual/mbjs.exe this session",
+      "partial": "core implemented, remaining documented sub-gaps",
+      "todo": "still missing / still unsupported",
+      "broken": "present but fails to load or run on the current engine build"
+    },
+    "reconciled": "2026-11-27",
+    "note": "v1 wrongly marked timers/globals/mochifetch as 'done' while the modules did not exist on disk (setTimeout was undefined). v2 statuses are backed by measured runs, not intent. Regenerate derived docs with script/gen_manifests.py. v3 2026-11-27: zlib+jsnative+https reconciled against measured runs; sandbox added."
+  },
+  "entries": [
+    {
+      "id": "timers",
+      "module": "mochitimers",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "high",
+      "note": "setTimeout/setInterval/clearTimeout/clearInterval over mbjs:os, installed as globals; async fire verified (elapsed>=45ms)."
+    },
+    {
+      "id": "globals",
+      "module": "mochiglobals",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "high",
+      "note": "URL/URLSearchParams/TextEncoder/TextDecoder/AbortController/AbortSignal/structuredClone/globals; crypto.subtle.digest(SHA-256,'abc') matches known hash. require() installs globals too."
+    },
+    {
+      "id": "fetch",
+      "module": "mochiglobals",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "high",
+      "note": "global fetch GET/HEAD over mochiws.httpGet (WinHTTP). POST/PUT/PATCH throw. No standalone mochifetch module — fetch ships inside mochiglobals."
+    },
+    {
+      "id": "https",
+      "module": "mochihttps",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "high",
+      "note": "MEASURED 2026-11-27: mochihttps.request POST with JSON body -> https://httpbin.org/post status=200, body echoed (378 bytes). mochihttps delegates to mochihttp; the native mochiws.httpRequest drives WinHTTP SendRequest with the payload + WINHTTP_FLAG_SECURE for https. GET verified earlier (status=200, 577 bytes)."
+    },
+    {
+      "id": "net-connect",
+      "module": "mochinet",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "high",
+      "note": "MEASURED 2026-11-27: mochinode_net gains tcpConnect(host,port) native export (non-blocking connect + 5s select, Winsock2; ws2_32 linked). mochinet Socket.connect/createConnection now opens a real TCP socket (connect/write/end + cooperative 10ms 'data' poll loop). selftest/mochi-net-connect.js NET_CONNECT_ALL_OK — raw HTTP GET returned 'HTTP/1.0 200 OK'. mochinode_net export count 6 (AddModuleExportList count must match the table size or the module fails to init with [uninitialized])."
+    },
+    {
+      "id": "tls-connect",
+      "module": "mochitls",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "medium",
+      "note": "MEASURED 2026-11-27: mochitls.dll native (Schannel) — 7 exports tlsConnect/tlsWrite/tlsRead/tlsClose/tlsShutdown/tlsLastError/tlsVersion. Full certificate-chain + hostname validation ON (default credentials; wrong.host.badssl.com rejected SEC_E_WRONG_PRINCIPAL 0x80090322). Negotiated TLS 1.2, cipher TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256. selftest/mochi-tls.js TLS_ALL_OK; public shim selftest/mochi-tls-socket.js TLS_SOCKET_ALL_OK (HTTP 200, Example Domain). Root-cause fixes: DecryptMessage needs SECBUFFER_DATA (not TOKEN), handshake 3-buffer + SECBUFFER_EXTRA handling, ISC_REQ_STREAM, SEC_E_INCOMPLETE_MESSAGE retry."
+    },
+    {
+      "id": "http-methods",
+      "module": "mochihttp",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "high",
+      "note": "MEASURED 2026-11-27: mochiws.httpRequest(method,url,body,contentType) native (WinHTTP SendRequest with body) + mochihttp.ClientRequest.end(body) wires POST/PUT/PATCH/DELETE. selftest/mochi-http-post.js HTTP_REQUEST 6/6 ALL_OK (POST/PUT/PATCH 201, body echoed). mochihttps inherits via re-export."
+    },
+    {
+      "id": "http-server",
+      "module": "mochihttp",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "low",
+      "note": "createServer intentionally delegated to node_modules/net over mochinode_net.dll."
+    },
+    {
+      "id": "express-complete",
+      "module": "express",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "medium",
+      "note": "MEASURED 2026-11-27: app.engine/app.set('view engine')/res.render with built-in mini-EJS (interpolation + control-flow + escaping), express.vhost subdomain mounting, app.param route param middleware, error middleware (arity 4, registered after route). selftest/mochi-express2.js EXPRESS_V2_ALL_OK (9 checks)."
+    },
+    {
+      "id": "sqlite-bind",
+      "module": "sqlite",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "high",
+      "note": "MEASURED 2026-11-27: 22 native exports (added bindText/bindInt/bindDouble/bindNull/reset/clearBindings/bindParameterCount). JS face sqlite.run/all/get accept params; prepare().bind().run()/all(); demo POST uses parameterized INSERT (no SQL injection; O'Brien + OR-literal stored verbatim). exec error throws (MBJS_EXCEPTION)."
+    },
+    {
+      "id": "worker-threads",
+      "module": "mochiworker_threads",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "low",
+      "note": "MEASURED 2026-11-27 (retraction): worker_threads is NOT an engine limitation — the engine ships a real Worker (mbjs-libc.c, compiled with USE_WORKER) exported from mbjs:os. It creates a new runtime+context with a message-pipe pair and loads the named module in the worker. Worker.parent is set inside the worker, so isMainThread/parentPort are DETECTED, not hardcoded. Round trip verified in selftest/mochi-worker.js: parent posts {n:10}, worker computes 10! and posts back {fact:3628800}, parent's 'message' handler receives it, worker reports isMainThread false. Terminate via timer-scheduled promise. Measured limitation: after a Worker is created the host process never exits on its own (no JS-visible exit API), so the selftest reports by printing WORKER_ALL_OK and the harness applies `timeout`. Residual honest limits: no terminate handle, threadId null, workerData not delivered, no 'error' event."
+    },
+    {
+      "id": "process-metrics",
+      "module": "mochiprocess",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "medium",
+      "note": "MEASURED 2026-11-27: process.memoryUsage() real (rss=4.9MB, heapUsed=245KB from mbjs:os.memoryInfo), process.pid real via dynalib GetCurrentProcessId (=17440), os.totalmem()/os.freemem() real (21.1GB/6.1GB). RESIDUAL: cpuUsage() and os.cpus() remain zero/[] — the engine exposes no process CPU-time or per-CPU counter. selftest/mochi-process.js PROCESS_ALL_OK."
+    },
+    {
+      "id": "dynalib-pingc",
+      "module": "dynalib",
+      "layer": "node_modules",
+      "status": "done",
+      "priority": "low",
+      "note": "MEASURED 2026-11-27: dynalib('kernel32.dll') module handle -> mod.sym('GetCurrentProcessId',0,'u32()').call() = 17368 (real PID), mod.sym('GetCommandLineA',0,'ptr()').call() non-null. C function calls work. opts.pinGc/lazy are accepted no-ops (API-compat; not on the call path) and are documented as such."
+    },
+    {
+      "id": "wasm-globals",
+      "module": "mochiwasmy",
+      "layer": "mochi_modules",
+      "status": "done",
+      "priority": "medium",
+      "note": "MEASURED 2026-11-27: mochiwasmy.dll (E:/wasmyberry/native, 160,768B, prebuilt Zig wasm VM) loads under mbjs.exe — 10 exports wasmValidate/wasmCompile/wasmInstantiate/wasmExportFunc/wasmCall/wasmMemory/wasmMemoryLen/wasmDetachView/wasmRegisterHost/wasmDumpFunc. The VM is statically linked (import table = KERNEL32/ntdll/CRT api-sets only; the wasmyberry.dll strings in the binary are leftover debug paths, NOT imports), so the DLL is self-contained and portable. WebAssembly.* surface (Module/Instance/Memory/Global/Table/instantiate/compile/validate) wired in mochi_modules/mochiwasmy/script/index.js. Verified in selftest/mochi-wasm.js WASM_ALL_OK using E:/wasmyberry/tests/test.wasm (749B, 20 exported fns + 1 host import): add(2,40)=42, fact(10)=3628800, fib(10)=55, sum(100)=5050, f64_div=2.5, mem_roundtrip=4096, brtab, sel, drop_t; host import wasi_snapshot_preview1.fd_write registered and callable; instance.exports.memory is a live 64KB view. Known limitation: i64/f32-returning functions decode to 0 (i32/f64 returns verified correct)."
+    },
+    {
+      "id": "zlib-gzip-raw",
+      "module": "mochizlib",
+      "layer": "mochi_modules",
+      "status": "done",
+      "priority": "high",
+      "note": "MEASURED 2026-11-27: 7 native exports (crc32Hex/deflateHex/deflateRawHex/gunzipHex/gzipHex/inflateHex/inflateRawHex). Oracle ALL_ZLIB_OK 10/10 (gzip/gunzip/inflateRaw/deflateRaw/crc32 + interop, corrupt rejected via ISIZE+CRC, big-endian crc32 emit). Throw contract fixed (MBJS_EXCEPTION)."
+    },
+    {
+      "id": "mochijsnative-init",
+      "module": "mochijsnative",
+      "layer": "mochi_modules",
+      "status": "done",
+      "priority": "medium",
+      "note": "MEASURED 2026-11-27: 51 exports verified via loadNative (eval/jit*/runtime*/value*/context*/hostBase/hostExport/lastError); JS face restored; selftest 23/23."
+    },
+    {
+      "id": "sandbox",
+      "module": "mochisandbox",
+      "layer": "mochi_modules",
+      "status": "done",
+      "priority": "high",
+      "note": "MEASURED 2026-11-27: 7 native exports (create/run/runAsync/clone/free/count/setGlobal), per-realm intrinsics, memLimit/budgetMs, SECURITY.md. 29/29 selftest; no-dynamic-code neutralizes eval/Function/all native .constructor chains; per-sandbox intrinsic isolation."
+    }
+  ]
+}

@@ -1,0 +1,243 @@
+{
+  "name": "sevm-mochi-modules",
+  "version": "0.1.0",
+  "description": "Native engine plugins for MochiBerry (SEVM). Native-first: DLL/so/dylib.",
+  "generated": "2026-11-28",
+  "abi": {
+    "entry_point": "mbjs_init_module",
+    "engine_symbol_resolution": "native/mbjs_runtime.h (host image symbols)",
+    "forbidden": "plugin must not import mbjs.exe directly (Windows error 126)",
+    "throw_contract": "C functions that throw MUST return MBJS_EXCEPTION (not MBJS_UNDEFINED)"
+  },
+  "platform_bins": {
+    "windows": "_x86_64.dll",
+    "linux": "_x86_64.so / _aarch64.so",
+    "darwin": "_x86_64.dylib / _arm64.dylib"
+  },
+  "engine": "E:/bcf/mochiberry/build_manual/mbjs.exe",
+  "modules": [
+    {
+      "name": "mochicrypto",
+      "description": "OpenSSL-grade hash/HMAC/PBKDF2/AES primitives, C99 over the engine host image",
+      "exports": [
+        "aesCbcDecryptHex",
+        "aesCbcEncryptHex",
+        "aesCtrCryptHex",
+        "aesGcmDecryptHex",
+        "aesGcmEncryptHex",
+        "hmacSha1Hex",
+        "hmacSha256Hex",
+        "hmacSha512Hex",
+        "md5Hex",
+        "pbkdf2Hex",
+        "randomHex",
+        "sha1Hex",
+        "sha256Hex",
+        "sha384Hex",
+        "sha512Hex",
+        "timingSafeEqual"
+      ],
+      "status": "verified",
+      "path": "mochi_modules/mochicrypto"
+    },
+    {
+      "name": "mochifs",
+      "description": "Filesystem primitives (read/write/stat/readdir/copy/rename/remove/mkdir) via host image",
+      "exports": [
+        "appendText",
+        "copyFile",
+        "cwd",
+        "exists",
+        "mkdir",
+        "readText",
+        "readdir",
+        "remove",
+        "rename",
+        "stat",
+        "writeText"
+      ],
+      "status": "verified",
+      "path": "mochi_modules/mochifs"
+    },
+    {
+      "name": "mochizlib",
+      "description": "zlib primitives: gzipHex/gunzipHex/inflateRawHex/deflateRawHex/crc32Hex + legacy deflate/inflate (verified vs Python oracle)",
+      "exports": [
+        "crc32Hex",
+        "deflateHex",
+        "deflateRawHex",
+        "gunzipHex",
+        "gzipHex",
+        "inflateHex",
+        "inflateRawHex"
+      ],
+      "status": "verified",
+      "path": "mochi_modules/mochizlib"
+    },
+    {
+      "name": "mochinode_net",
+      "description": "TCP/HTTP over Winsock2: server (httpServer/httpAccept/httpRead/httpWrite/httpClose) + client tcpConnect (non-blocking connect + 5s select)",
+      "exports": [
+        "httpAccept",
+        "httpClose",
+        "httpRead",
+        "httpServer",
+        "httpWrite",
+        "tcpConnect"
+      ],
+      "status": "verified",
+      "path": "mochi_modules/mochinode_net"
+    },
+    {
+      "name": "mochinode_sqlite",
+      "description": "SQLite bridge (libsqlite3/sqlite3.dll). Parameterized statements: bindText/bindInt/bindDouble/bindNull/reset/clearBindings/bindParameterCount",
+      "exports": [
+        "bindDouble",
+        "bindInt",
+        "bindNull",
+        "bindParameterCount",
+        "bindText",
+        "clearBindings",
+        "close",
+        "columnBlobHex",
+        "columnCount",
+        "columnDouble",
+        "columnInt",
+        "columnName",
+        "columnText",
+        "columnType",
+        "errmsg",
+        "exec",
+        "finalize",
+        "open",
+        "prepare",
+        "reset",
+        "step",
+        "version"
+      ],
+      "status": "verified",
+      "path": "mochi_modules/mochinode_sqlite"
+    },
+    {
+      "name": "mochinode_dynalib",
+      "description": "Bridge from the embedded C99 libdynalib to JS (open/resolve/call symbols in any DLL)",
+      "exports": [
+        "abiParse",
+        "callSymbol",
+        "closeModule",
+        "freeSymbol",
+        "lastError",
+        "moduleBase",
+        "moduleExports",
+        "openModule",
+        "resolveSymbol",
+        "symbolAbi",
+        "symbolBase",
+        "symbolOffset",
+        "symbolPtr"
+      ],
+      "status": "operational",
+      "path": "mochi_modules/mochinode_dynalib"
+    },
+    {
+      "name": "mochiws",
+      "description": "WebSocket client + WinHTTP GET/POST (connect/poll/send/close/httpGet/httpRequest)",
+      "exports": [
+        "close",
+        "connect",
+        "httpGet",
+        "httpRequest",
+        "poll",
+        "send"
+      ],
+      "status": "verified",
+      "path": "mochi_modules/mochiws"
+    },
+    {
+      "name": "mochiwasmy",
+      "description": "WebAssembly bridge over mochiwasmy.dll (self-contained Zig wasm VM): wasmValidate/wasmCompile/wasmInstantiate/wasmExportFunc/wasmCall/wasmMemory/wasmMemoryLen/wasmDetachView/wasmRegisterHost/wasmDumpFunc. WebAssembly.* surface (Module/Instance/Memory/Global/Table/instantiate/compile/validate) verified: E:/wasmyberry/tests/test.wasm (749B) compiles+instantiates, add(2,40)=42, fact(10)=3628800, fib(10)=55, f64_div=2.5, host import wasi_snapshot_preview1.fd_write registered+callable. Known limitation: i64/f32 RETURN values decode to 0 (i32/f64 returns correct).",
+      "exports": [
+        "wasmValidate",
+        "wasmCompile",
+        "wasmInstantiate",
+        "wasmExportFunc",
+        "wasmCall",
+        "wasmMemory",
+        "wasmMemoryLen",
+        "wasmDetachView",
+        "wasmRegisterHost",
+        "wasmDumpFunc"
+      ],
+      "status": "verified",
+      "path": "mochi_modules/mochiwasmy"
+    },
+    {
+      "name": "mochijsnative",
+      "description": "AOT/JIT + WASM native bridge (eval, jit*, runtime*, value*, context*, hostBase/hostExport/lastError)",
+      "exports": [
+        "abi",
+        "await",
+        "bind",
+        "call",
+        "callValue",
+        "contextFree",
+        "contextNew",
+        "contextStd",
+        "detectModule",
+        "dumpError",
+        "engineVersion",
+        "eval",
+        "evalModule",
+        "exportNames",
+        "exportSignature",
+        "getException",
+        "getGlobal",
+        "getProp",
+        "hostBase",
+        "hostExport",
+        "jitCall",
+        "jitCleanup",
+        "jitCompile",
+        "jitFree",
+        "jitInfo",
+        "jitInvoke",
+        "jitNew",
+        "jitStats",
+        "jsonParse",
+        "lastError",
+        "loop",
+        "runtimeFree",
+        "runtimeLimits",
+        "runtimeNew",
+        "setProp",
+        "unbind",
+        "valueFree",
+        "valueIsException",
+        "valueJson",
+        "valueNew",
+        "valueToInt",
+        "valueToNumber",
+        "valueToString",
+        "valueType",
+        "version"
+      ],
+      "status": "verified",
+      "path": "mochi_modules/mochijsnative"
+    },
+    {
+      "name": "mochisandbox",
+      "description": "Realm-isolated sandbox runtime (create/run/runAsync/clone/free/count/setGlobal) with per-realm intrinsic isolation",
+      "exports": [
+        "clone",
+        "count",
+        "create",
+        "free",
+        "run",
+        "runAsync",
+        "setGlobal"
+      ],
+      "status": "verified",
+      "path": "mochi_modules/mochisandbox"
+    }
+  ]
+}

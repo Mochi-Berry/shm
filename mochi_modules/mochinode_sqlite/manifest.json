@@ -1,0 +1,43 @@
+{
+  "name": "mochinode_sqlite",
+  "version": "0.1.0",
+  "type": "native-engine-plugin",
+  "description": "SQLite bridge (libsqlite3/sqlite3.dll). Parameterized statements: bindText/bindInt/bindDouble/bindNull/reset/clearBindings/bindParameterCount",
+  "status": "verified",
+  "entry_point": "mbjs_init_module",
+  "runtime_exports": [
+    "bindDouble",
+    "bindInt",
+    "bindNull",
+    "bindParameterCount",
+    "bindText",
+    "clearBindings",
+    "close",
+    "columnBlobHex",
+    "columnCount",
+    "columnDouble",
+    "columnInt",
+    "columnName",
+    "columnText",
+    "columnType",
+    "errmsg",
+    "exec",
+    "finalize",
+    "open",
+    "prepare",
+    "reset",
+    "step",
+    "version"
+  ],
+  "sources": [
+    "native/mochinode_sqlite.c"
+  ],
+  "headers": [
+    "include/mochinode_sqlite_abi.h"
+  ],
+  "binaries": {
+    "x86_64-windows": "lib/mochinode_sqlite_x86_64.dll"
+  },
+  "js_binding": "node_modules/mochinode_sqlite",
+  "engine": "E:/bcf/mochiberry/build_manual/mbjs.exe"
+}

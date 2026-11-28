@@ -1,0 +1,26 @@
+{
+  "name": "shm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SHM — SQLite · Hono.js · MochiBerry",
+  "type": "module",
+  "main": "examples/shm-app/src/server.js",
+  "scripts": {
+    "start": "E:/bcf/mochiberry/build_manual/mbjs-host.exe -m examples/shm-app/src/server.js",
+    "start:hono": "E:/bcf/mochiberry/build_manual/mbjs-host.exe -m examples/shm-app/src/hono-only.js",
+    "test": "E:/bcf/mochiberry/build_manual/mbjs-host.exe -m node_modules/hono/script/test.js"
+  },
+  "dependencies": {
+    "dynalib": "^0.1.0",
+    "events": "^0.1.0",
+    "fs": "^0.1.0",
+    "hono": "^4.13.23",
+    "mochinode": "^0.1.0",
+    "net": "^0.1.0",
+    "sqlite": "^0.1.0"
+  },
+  "engines": {
+    "mochiberry": ">= 5.4"
+  },
+  "license": "MIT"
+}
