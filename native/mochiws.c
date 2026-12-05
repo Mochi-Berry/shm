@@ -226,8 +226,12 @@ static DWORD WINAPI recv_thread(LPVOID param)
             type = 0;
             err = WinHttpWebSocketReceive(c->websocket, buf, sizeof(buf), &read, &type);
             if (err != ERROR_SUCCESS) {
+                char msg[96];
+                snprintf(msg, sizeof(msg), "websocket receive failed (%lu) type=%lu", (unsigned long)err, (unsigned long)type);
+                if (mochiws_dbg()) fprintf(stderr, "[mochiws-dbg] recv FAIL err=%lu type=%lu read=%lu closed=%ld\n",
+                        (unsigned long)err, (unsigned long)type, (unsigned long)read, (long)InterlockedCompareExchange(&c->closed, 0, 0));
                 if (!InterlockedCompareExchange(&c->closed, 0, 0))
-                    queue_event(c, "error", NULL, "websocket receive failed");
+                    queue_event(c, "error", NULL, msg);
                 done = -1;
                 break;
             }
@@ -472,9 +476,34 @@ static MBJSValue ws_send(MBJSContext *ctx, MBJSValueConst this_val, int argc, MB
         double t = js_number(ctx, argv[2]);
         if ((int)t == 1) type = WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE;
     }
-    err = WinHttpWebSocketSend(c->websocket, type, data, (DWORD)len);
+    /* WinHTTP's WinHttpWebSocketSend aborts the whole connection when one
+       frame exceeds its internal send buffer — a 40 KB WhatsApp prekey-upload
+       node got ERROR_INTERNET_CONNECTION_ABORTED (12030) here, which killed
+       the session and every IQ that followed.  Split big messages into WS
+       fragments: <=16 KB chunks as *_FRAGMENT, last chunk as *_MESSAGE. */
+    {
+        const WINHTTP_WEB_SOCKET_BUFFER_TYPE frag = (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
+            ? WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE
+            : WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE;
+        size_t off = 0;
+        const DWORD chunkMax = 16384;
+        while (off < len) {
+            DWORD n = (DWORD)((len - off) < (size_t)chunkMax ? (len - off) : (size_t)chunkMax);
+            WINHTTP_WEB_SOCKET_BUFFER_TYPE t = type;
+            if (off + (size_t)n < len) t = frag;
+            if (mochiws_dbg()) fprintf(stderr, "[mochiws-dbg] send chunk off=%zu n=%lu final=%d total=%zu\n",
+                    off, (unsigned long)n, (int)(off + (size_t)n >= len), len);
+            err = WinHttpWebSocketSend(c->websocket, t, data + off, n);
+            if (err != ERROR_SUCCESS) break;
+            off += n;
+        }
+    }
     free(data);
-    if (err != ERROR_SUCCESS) return js_error(ctx, "send failed");
+    if (err != ERROR_SUCCESS) {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "send failed (%lu) len=%zu", (unsigned long)err, len);
+        return js_error(ctx, msg);
+    }
     return MBJS_NewInt32(ctx, 0);
 }
 
@@ -602,9 +631,21 @@ static MBJSValue ws_http_get(MBJSContext *ctx, MBJSValueConst this_val, int argc
     WinHttpSetTimeouts(session, 10000, 10000, 20000, 30000);
     connect = WinHttpConnect(session, host, port, 0);
     if (!connect) HTTP_FAIL("connect");
-    request = WinHttpOpenRequest(connect, L"GET", path[0] ? path : L"/", NULL,
-                                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                 secure ? WINHTTP_FLAG_SECURE : 0);
+    /* WinHttpCrackUrl splits the path from the query into lpszUrlPath and
+       lpszExtraInfo.  WinHttpOpenRequest needs BOTH or the signed query
+       (?oh=..&oe=..&_nc_sid) is dropped — the WhatsApp CDN then answers
+       403 "Bad URL hash" and every app-state history-sync media download
+       fails.  Build path+extra as the request target. */
+    {
+        WCHAR *full = (WCHAR *)malloc((wcslen(path) + wcslen(extra) + 1) * sizeof(WCHAR));
+        if (!full) HTTP_FAIL("alloc_fullpath");
+        wcscpy(full, path[0] ? path : L"/");
+        if (extra[0]) wcscat(full, extra);
+        request = WinHttpOpenRequest(connect, L"GET", full, NULL,
+                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                     secure ? WINHTTP_FLAG_SECURE : 0);
+        free(full);
+    }
     if (!request) HTTP_FAIL("open_request");
     if (!WinHttpSendRequest(request, NULL, 0, NULL, 0, 0, 0)) HTTP_FAIL("send");
     if (!WinHttpReceiveResponse(request, NULL)) HTTP_FAIL("receive");
@@ -663,9 +704,12 @@ http_done:
 #undef HTTP_FAIL
 }
 
-/* httpRequest(method, url, body?, contentType?) -> JSON
+/* httpRequest(method, url, body?, contentType?, headersText?, timeoutMs?) -> JSON
  * Like httpGet but method- and body-aware (POST/PUT/PATCH/DELETE + payload).
- * Returns the same {"status":..,"ok":..,"stage":"ok","headers":{},"bodyHex":".."}.
+ * `headersText` is "Name: value" lines separated by \n (or \r\n) — the caller
+ * passes a real Authorization/API-key header here; WinHTTP default UA only is
+ * not enough for LLM providers.  `timeoutMs` caps resolve/connect/send/receive.
+ * Returns {"status":..,"ok":..,"stage":"ok","headers":{},"bodyHex":".."}.
  */
 static MBJSValue ws_http_request(MBJSContext *ctx, MBJSValueConst this_val,
                                  int argc, MBJSValueConst *argv)
@@ -685,12 +729,15 @@ static MBJSValue ws_http_request(MBJSContext *ctx, MBJSValueConst this_val,
     char *url = js_cstr_len(ctx, argv[1], &urlLen);
     if (!url || urlLen == 0) { free(wmethod); return js_error(ctx, "httpRequest needs url"); }
 
-    /* optional body + content-type */
+    /* optional body + content-type + headers text + timeout */
     const char *body = NULL;
     size_t bodyLen = 0;
     char *bodyOwned = NULL;
     char *ctOwned = NULL;
+    char *hdrsOwned = NULL;
     const char *ct = NULL;
+    const char *hdrs = NULL;
+    DWORD timeoutMs = 60000;
     if (argc >= 3 && !MBJS_IsUndefined(argv[2]) && !MBJS_IsNull(argv[2])) {
         bodyOwned = js_cstr_len(ctx, argv[2], &bodyLen);
         body = bodyOwned;
@@ -699,6 +746,15 @@ static MBJSValue ws_http_request(MBJSContext *ctx, MBJSValueConst this_val,
         size_t ctLen = 0;
         ctOwned = js_cstr_len(ctx, argv[3], &ctLen);
         ct = ctOwned;
+    }
+    if (argc >= 5 && !MBJS_IsUndefined(argv[4]) && !MBJS_IsNull(argv[4])) {
+        size_t hLen = 0;
+        hdrsOwned = js_cstr_len(ctx, argv[4], &hLen);
+        hdrs = hdrsOwned;
+    }
+    if (argc >= 6 && !MBJS_IsUndefined(argv[5]) && !MBJS_IsNull(argv[5])) {
+        double t = js_number(ctx, argv[5]);
+        if (t > 0 && t < 3600000.0) timeoutMs = (DWORD)t;
     }
 
     int wlen = MultiByteToWideChar(CP_UTF8, 0, url, -1, NULL, 0);
@@ -717,7 +773,7 @@ static MBJSValue ws_http_request(MBJSContext *ctx, MBJSValueConst this_val,
     uc.lpszExtraInfo = extra; uc.dwExtraInfoLength = 1024;
     scheme[0] = host[0] = path[0] = extra[0] = 0;
     if (!WinHttpCrackUrl(wurl, 0, 0, &uc) || !host[0]) {
-        free(wurl); free(wmethod); free(bodyOwned); free(ctOwned);
+        free(wurl); free(wmethod); free(bodyOwned); free(ctOwned); free(hdrsOwned);
         return js_error(ctx, "httpRequest bad url");
     }
     free(wurl);
@@ -737,25 +793,66 @@ static MBJSValue ws_http_request(MBJSContext *ctx, MBJSValueConst this_val,
 #define HTTP_FAIL2(label) do { stage = (label); errCode = GetLastError(); goto http_done2; } while (0)
 
     if (!session) HTTP_FAIL2("open");
-    WinHttpSetTimeouts(session, 10000, 10000, 20000, 30000);
+    WinHttpSetTimeouts(session, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
     connect = WinHttpConnect(session, host, port, 0);
     if (!connect) HTTP_FAIL2("connect");
-    request = WinHttpOpenRequest(connect, wmethod, path[0] ? path : L"/", NULL,
-                                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                 secure ? WINHTTP_FLAG_SECURE : 0);
+    /* Same query-string fix as ws_http_get: WinHttpOpenRequest needs
+       path+extra or signed ?oh/&oe params are dropped (403 Bad URL hash). */
+    {
+        WCHAR *full = (WCHAR *)malloc((wcslen(path) + wcslen(extra) + 1) * sizeof(WCHAR));
+        if (!full) HTTP_FAIL2("alloc_fullpath");
+        wcscpy(full, path[0] ? path : L"/");
+        if (extra[0]) wcscat(full, extra);
+        request = WinHttpOpenRequest(connect, wmethod, full, NULL,
+                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                     secure ? WINHTTP_FLAG_SECURE : 0);
+        free(full);
+    }
     if (!request) HTTP_FAIL2("open_request");
 
-    /* send headers + optional body */
-    LPCWSTR hdrs = WINHTTP_NO_ADDITIONAL_HEADERS;
-    DWORD hdrsLen = 0;
-    WCHAR ctWide[128];
-    if (ct && body) {
-        MultiByteToWideChar(CP_UTF8, 0, ct, -1, ctWide, 128);
-        ctWide[127] = 0;
-        hdrs = ctWide;
-        hdrsLen = (DWORD)wcslen(ctWide);
+    /* send headers + optional body.
+     * Build one wide "Name: value\r\n..." block from the caller's headersText
+     * plus content-type (WinHTTP takes the whole header block at once). */
+    if (!session) HTTP_FAIL2("open");
+    WinHttpSetTimeouts(session, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+    {
+        size_t hcap = (ct ? 128 : 0) + (hdrs ? strlen(hdrs) : 0) + 64;
+        char *hblock = (char *)malloc(hcap);
+        int hn = 0;
+        if (hblock) {
+            if (hdrs) {
+                /* accept both \n and \r\n separators, drop blank lines */
+                const char *p = hdrs;
+                while (*p) {
+                    const char *eol = strchr(p, '\n');
+                    size_t linelen = eol ? (size_t)(eol - p) : strlen(p);
+                    while (linelen && (p[linelen-1] == '\r')) linelen--;
+                    if (linelen) {
+                        if (hn + (int)linelen + 3 < (int)hcap) {
+                            memcpy(hblock + hn, p, linelen);
+                            hn += (int)linelen;
+                            hblock[hn++] = '\r'; hblock[hn++] = '\n';
+                        }
+                    }
+                    if (!eol) break;
+                    p = eol + 1;
+                }
+            }
+            if (ct && body) hn += snprintf(hblock + hn, hcap - (size_t)hn, "Content-Type: %s\r\n", ct);
+            if (hn > 0) {
+                int wn = MultiByteToWideChar(CP_UTF8, 0, hblock, hn, NULL, 0);
+                WCHAR *wblock = wn > 0 ? (WCHAR *)malloc((size_t)wn * sizeof(WCHAR)) : NULL;
+                if (wblock) {
+                    MultiByteToWideChar(CP_UTF8, 0, hblock, hn, wblock, wn);
+                    if (!WinHttpAddRequestHeaders(request, wblock, (DWORD)wn, WINHTTP_ADDREQ_FLAG_ADD))
+                        HTTP_FAIL2("headers");
+                    free(wblock);
+                }
+            }
+            free(hblock);
+        }
     }
-    if (!WinHttpSendRequest(request, hdrs, hdrsLen,
+    if (!WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                             body ? (LPVOID)body : WINHTTP_NO_REQUEST_DATA,
                             body ? (DWORD)bodyLen : 0,
                             body ? (DWORD)bodyLen : 0, 0)) HTTP_FAIL2("send");
@@ -807,6 +904,7 @@ http_done2:
     free(wmethod);
     free(bodyOwned);
     free(ctOwned);
+    free(hdrsOwned);
     if (MBJS_IsUndefined(ret)) {
         char message[128];
         snprintf(message, sizeof(message), "httpRequest failed at %s (%lu)", stage, (unsigned long)errCode);
@@ -826,7 +924,7 @@ static int ws_mod_init(MBJSContext *ctx, MBJSModuleDef *m)
         MBJS_CFUNC_DEF("poll", 1, ws_poll),
         MBJS_CFUNC_DEF("close", 1, ws_close),
         MBJS_CFUNC_DEF("httpGet", 1, ws_http_get),
-        MBJS_CFUNC_DEF("httpRequest", 4, ws_http_request),
+        MBJS_CFUNC_DEF("httpRequest", 6, ws_http_request),
     };
     return rt.SetModuleExportList(ctx, m, tab, (int)(sizeof(tab) / sizeof(tab[0])));
 }
@@ -839,7 +937,7 @@ MBJS_MODULE_EXTERN MBJSModuleDef *mbjs_init_module(MBJSContext *ctx, const char 
         MBJS_CFUNC_DEF("poll", 1, ws_poll),
         MBJS_CFUNC_DEF("close", 1, ws_close),
         MBJS_CFUNC_DEF("httpGet", 1, ws_http_get),
-        MBJS_CFUNC_DEF("httpRequest", 4, ws_http_request),
+        MBJS_CFUNC_DEF("httpRequest", 6, ws_http_request),
     };
     const char *missing = mbjs_runtime_resolve(&rt);
     MBJSModuleDef *m;

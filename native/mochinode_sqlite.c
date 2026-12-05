@@ -49,6 +49,7 @@ typedef const unsigned char *(*sq_col_text_t)(sqlite3_stmt *, int);
 typedef const void *(*sq_col_blob_t)(sqlite3_stmt *, int);
 typedef int (*sq_col_bytes_t)(sqlite3_stmt *, int);
 typedef int (*sq_col_int_t)(sqlite3_stmt *, int);
+typedef long long (*sq_col_int64_t)(sqlite3_stmt *, int);
 typedef double (*sq_col_double_t)(sqlite3_stmt *, int);
 typedef int (*sq_col_type_t)(sqlite3_stmt *, int);
 typedef int (*sq_finalize_t)(sqlite3_stmt *);
@@ -77,6 +78,7 @@ static sq_col_text_t   sq_col_text;
 static sq_col_blob_t   sq_col_blob;
 static sq_col_bytes_t  sq_col_bytes;
 static sq_col_int_t    sq_col_int;
+static sq_col_int64_t  sq_col_int64;
 static sq_col_double_t sq_col_double;
 static sq_col_type_t   sq_col_type;
 static sq_finalize_t   sq_finalize;
@@ -139,6 +141,7 @@ static int sq_load(void)
     SQ_SYM(sq_col_blob, "sqlite3_column_blob");
     SQ_SYM(sq_col_bytes, "sqlite3_column_bytes");
     SQ_SYM(sq_col_int, "sqlite3_column_int");
+    SQ_SYM(sq_col_int64, "sqlite3_column_int64");
     SQ_SYM(sq_col_double, "sqlite3_column_double");
     SQ_SYM(sq_col_type, "sqlite3_column_type");
     SQ_SYM(sq_finalize, "sqlite3_finalize");
@@ -340,6 +343,13 @@ static MBJSValue sq_col_blob_hex_fn(MBJSContext *ctx, MBJSValueConst this_val,
     return out;
 }
 
+/* columnInt(stmt, i) -> number (full 64-bit INTEGER value).
+ * WHY column_int64 and not column_int: sqlite3_column_int returns a 32-bit
+ * int, so a real 64-bit INTEGER column (a millisecond timestamp, a large id)
+ * was truncated to its low 32 bits — 1796102983494 came back as 806345891.
+ * bindInt() already writes the full 64-bit value, so the read side must match
+ * or every persisted ms timestamp silently rots. MBJS_NewInt64 keeps the
+ * value exact as a JS number (|v| < 2^53). */
 static MBJSValue sq_col_int_fn(MBJSContext *ctx, MBJSValueConst this_val,
                                 int argc, MBJSValueConst *argv)
 {
@@ -348,8 +358,9 @@ static MBJSValue sq_col_int_fn(MBJSContext *ctx, MBJSValueConst this_val,
     (void)this_val;
     if (argc < 2 || js_to_ptr(ctx, argv[0], &st) < 0 ||
         rt.ToFloat64(ctx, &idx, argv[1]) < 0)
-        return MBJS_NewInt32(ctx, 0);
-    return MBJS_NewInt32(ctx, sq_col_int((sqlite3_stmt *)st, (int)idx));
+        return MBJS_NewInt64(ctx, 0);
+    (void)sq_col_int;
+    return MBJS_NewInt64(ctx, sq_col_int64((sqlite3_stmt *)st, (int)idx));
 }
 
 static MBJSValue sq_col_double_fn(MBJSContext *ctx, MBJSValueConst this_val,
